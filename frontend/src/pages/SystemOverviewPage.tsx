@@ -86,15 +86,13 @@ export function SystemOverviewPage() {
             <RefreshCw className="h-3.5 w-3.5" />
             Refresh
           </Button>
-          <a
-            href="/api/v1/reports/export/executive-report.pdf"
-            target="_blank"
-            rel="noreferrer"
-            className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-teal-500 px-3 text-xs font-semibold text-navy-950 hover:bg-teal-400"
+          <Button
+            size="sm"
+            onClick={() => void erpApi.downloadExecutivePdf()}
           >
             <Download className="h-3.5 w-3.5" />
             Executive PDF
-          </a>
+          </Button>
         </div>
       </div>
 

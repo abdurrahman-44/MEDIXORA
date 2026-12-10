@@ -38,20 +38,19 @@ export function AiReportsPage({ mode = "ai" }: { mode?: "ai" | "reports" }) {
             <Play className="h-3.5 w-3.5" />
             {runAiMutation.isPending ? "Running Models..." : "Run AI Analytics Suite"}
           </Button>
-          <a
-            href="/api/v1/reports/export/inventory.csv"
-            className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-700 bg-navy-800 px-3 text-xs font-medium text-slate-100 hover:bg-slate-800"
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={() => void erpApi.downloadInventoryCsv()}
           >
             <Download className="h-3.5 w-3.5" /> Inventory CSV
-          </a>
-          <a
-            href="/api/v1/reports/export/executive-report.pdf"
-            target="_blank"
-            rel="noreferrer"
-            className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-teal-500 px-3 text-xs font-semibold text-navy-950 hover:bg-teal-400"
+          </Button>
+          <Button
+            size="sm"
+            onClick={() => void erpApi.downloadExecutivePdf()}
           >
             <Download className="h-3.5 w-3.5" /> Executive PDF
-          </a>
+          </Button>
         </div>
       </div>
 

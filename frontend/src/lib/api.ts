@@ -127,6 +127,45 @@ export async function apiRequest<T>(
   return (await response.json()) as T;
 }
 
+export async function downloadAuthenticatedFile(
+  path: string,
+  fallbackFilename: string,
+  retryOnAuth = true
+): Promise<void> {
+  const normalizedPath = path.startsWith("/") ? path : `/${path}`;
+  const url = `${API_BASE_URL}${normalizedPath}`;
+  const accessToken = tokenStorage.getAccessToken();
+
+  const headers: Record<string, string> = {};
+  if (accessToken) {
+    headers.Authorization = `Bearer ${accessToken}`;
+  }
+
+  const response = await fetch(url, { headers });
+  if (response.status === 401 && retryOnAuth) {
+    const refreshed = await tryRefreshTokens();
+    if (refreshed) {
+      return downloadAuthenticatedFile(path, fallbackFilename, false);
+    }
+  }
+  if (!response.ok) {
+    throw new ApiClientError(
+      `Export failed with status ${response.status}`,
+      response.status
+    );
+  }
+
+  const blob = await response.blob();
+  const objectUrl = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = objectUrl;
+  link.download = fallbackFilename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(objectUrl);
+}
+
 // --- Pagination Envelope ---
 export interface PaginatedResponse<T> {
   items: T[];
@@ -587,19 +626,44 @@ export const suppliersApi = {
 export const erpApi = {
   // Inventory & Procurement
   listPurchaseOrders: () => apiRequest<Array<Record<string, unknown>>>("/procurement/purchase-orders"),
+  createPurchaseOrder: (payload: {
+    supplier_id: string;
+    destination_warehouse_id: string;
+    po_number: string;
+    order_date: string;
+    items: { product_id: string; quantity_ordered: number; unit_price: number }[];
+  }) =>
+    apiRequest<Record<string, unknown>>("/procurement/purchase-orders", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
   listGoodsReceipts: () => apiRequest<Array<Record<string, unknown>>>("/procurement/goods-receipts"),
   approvePurchaseOrder: (poId: string) =>
     apiRequest<Record<string, unknown>>(`/procurement/purchase-orders/${poId}/approve`, { method: "POST" }),
+  listBatches: () =>
+    apiRequest<
+      PaginatedResponse<{
+        id: string;
+        product_id: string;
+        batch_number: string;
+        expiry_date: string;
+        status: string;
+        initial_quantity: string;
+      }>
+    >("/inventory/batches?page=1&page_size=50"),
   listBalances: () =>
     apiRequest<
       Array<{
         id: string;
+        product_id: string;
         product_sku: string;
         product_name: string;
+        batch_id: string;
         batch_number: string;
         batch_status: string;
         expiry_date: string;
         location_type: string;
+        location_id: string;
         quantity_on_hand: string;
         quantity_reserved: string;
         quantity_quarantined: string;
@@ -621,19 +685,136 @@ export const erpApi = {
   // Manufacturing & Quality
   listFormulations: () => apiRequest<Array<Record<string, unknown>>>("/manufacturing/formulations"),
   listProductionOrders: () => apiRequest<Array<Record<string, unknown>>>("/manufacturing/orders"),
+  createProductionOrder: (payload: {
+    branch_id: string;
+    source_warehouse_id: string;
+    target_warehouse_id: string;
+    formulation_id: string;
+    order_number: string;
+    planned_quantity: number;
+    planned_start_date: string;
+  }) =>
+    apiRequest<Record<string, unknown>>("/manufacturing/orders", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  reserveProductionMaterials: (orderId: string) =>
+    apiRequest<Record<string, unknown>>(`/manufacturing/orders/${orderId}/reserve-materials`, { method: "POST" }),
+  startProductionOrder: (orderId: string) =>
+    apiRequest<Record<string, unknown>>(`/manufacturing/orders/${orderId}/start`, { method: "POST" }),
+  completeProductionOrder: (
+    orderId: string,
+    payload: { batch_number: string; actual_quantity: number }
+  ) =>
+    apiRequest<Record<string, unknown>>(`/manufacturing/orders/${orderId}/complete`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
   listInspections: () => apiRequest<Array<Record<string, unknown>>>("/quality/inspections"),
+  createInspection: (payload: {
+    batch_id: string;
+    inspection_number: string;
+    inspection_type: string;
+  }) =>
+    apiRequest<Record<string, unknown>>("/quality/inspections", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  addLabTestResult: (
+    inspectionId: string,
+    payload: { test_name: string; observed_value: string; unit?: string; passed: boolean }
+  ) =>
+    apiRequest<Record<string, unknown>>(`/quality/inspections/${inspectionId}/tests`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  decideBatchRelease: (
+    inspectionId: string,
+    payload: { decision: "RELEASED" | "REJECTED" | "QUARANTINE_EXTENDED"; rationale: string }
+  ) =>
+    apiRequest<Record<string, unknown>>(`/quality/inspections/${inspectionId}/decide`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
   listNcrs: () => apiRequest<Array<Record<string, unknown>>>("/quality/non-conformances"),
   listRecalls: () => apiRequest<Array<Record<string, unknown>>>("/quality/recalls"),
+  initiateRecall: (payload: {
+    product_id: string;
+    recall_number: string;
+    severity_class: string;
+    reason: string;
+    batch_ids: string[];
+  }) =>
+    apiRequest<Record<string, unknown>>("/quality/recalls", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
 
   // Logistics & Pharmacy POS / Rx
   listTransfers: () => apiRequest<Array<Record<string, unknown>>>("/transfers"),
+  createTransfer: (payload: {
+    source_warehouse_id: string;
+    destination_warehouse_id: string;
+    transfer_number: string;
+    items: { product_id: string; quantity_requested: number }[];
+  }) =>
+    apiRequest<Record<string, unknown>>("/transfers", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  approveTransfer: (id: string) => apiRequest<Record<string, unknown>>(`/transfers/${id}/approve`, { method: "POST" }),
+  dispatchTransfer: (id: string) => apiRequest<Record<string, unknown>>(`/transfers/${id}/dispatch`, { method: "POST" }),
+  receiveTransfer: (id: string) => apiRequest<Record<string, unknown>>(`/transfers/${id}/receive`, { method: "POST" }),
   listDistributionOrders: () => apiRequest<Array<Record<string, unknown>>>("/distribution/orders"),
   listSales: () => apiRequest<Array<Record<string, unknown>>>("/pos/sales"),
+  checkoutPosSale: (payload: {
+    branch_id: string;
+    invoice_number: string;
+    prescription_id?: string | null;
+    payment_method: string;
+    items: { product_id: string; quantity: number }[];
+  }) =>
+    apiRequest<Record<string, unknown>>("/pos/sales", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  refundPosSale: (saleId: string, payload: { return_number: string; reason: string }) =>
+    apiRequest<Record<string, unknown>>(`/pos/sales/${saleId}/return`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
   listPrescriptions: () => apiRequest<Array<Record<string, unknown>>>("/prescriptions"),
+  registerPrescription: (payload: {
+    branch_id: string;
+    prescription_number: string;
+    patient_reference_code: string;
+    prescriber_name: string;
+    prescriber_license: string;
+    items: { product_id: string; quantity_prescribed: number }[];
+  }) =>
+    apiRequest<Record<string, unknown>>("/prescriptions", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  reviewPrescription: (id: string, payload: { approved: boolean; review_notes: string }) =>
+    apiRequest<Record<string, unknown>>(`/prescriptions/${id}/review`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
 
   // Finance & HR
   listAccounts: () => apiRequest<Array<{ id: string; account_code: string; name: string; account_type: string }>>("/finance/accounts"),
   listJournalEntries: () => apiRequest<Array<Record<string, unknown>>>("/finance/journal-entries"),
+  postJournalEntry: (payload: {
+    entry_number: string;
+    entry_date: string;
+    description: string;
+    lines: { account_id: string; debit_amount: number; credit_amount: number; memo?: string }[];
+  }) =>
+    apiRequest<Record<string, unknown>>("/finance/journal-entries", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
   reverseJournalEntry: (entryId: string) =>
     apiRequest<Record<string, unknown>>(`/finance/journal-entries/${entryId}/reverse`, { method: "POST" }),
   getProfitAndLoss: () =>
@@ -703,4 +884,8 @@ export const erpApi = {
         pos_revenue_total: string;
       };
     }>("/reports/executive-summary"),
+  downloadExecutivePdf: () =>
+    downloadAuthenticatedFile("/reports/export/executive-report.pdf", "medixora-executive-report.pdf"),
+  downloadInventoryCsv: () =>
+    downloadAuthenticatedFile("/reports/export/inventory.csv", "medixora-inventory-report.csv"),
 };
