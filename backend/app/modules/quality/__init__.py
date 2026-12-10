@@ -1,0 +1,1 @@
+﻿"""MEDIXORA quality domain module."""

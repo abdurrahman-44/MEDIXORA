@@ -1,0 +1,1 @@
+﻿"""MEDIXORA hr domain module."""

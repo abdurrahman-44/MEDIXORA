@@ -1,0 +1,1 @@
+﻿"""MEDIXORA notifications domain module."""

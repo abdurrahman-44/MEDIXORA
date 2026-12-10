@@ -1,0 +1,1 @@
+﻿"""MEDIXORA finance domain module."""

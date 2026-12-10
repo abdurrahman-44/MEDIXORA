@@ -1,0 +1,23 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    color-scheme: dark;
+  }
+
+  body {
+    background-color: #060b16;
+    background-image:
+      radial-gradient(circle at 12% 10%, rgba(20, 184, 166, 0.08), transparent 36%),
+      radial-gradient(circle at 88% 12%, rgba(34, 211, 238, 0.06), transparent 34%);
+    min-height: 100vh;
+  }
+}
+
+@layer components {
+  .glass-surface {
+    @apply bg-navy-900/75 backdrop-blur-md border border-slate-800/80 shadow-glass;
+  }
+}
